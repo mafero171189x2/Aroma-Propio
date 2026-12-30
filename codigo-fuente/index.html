@@ -1037,7 +1037,7 @@ const enCat = (p, c) => !!p && (p.categoria === c || (Array.isArray(p.tambien) &
 /* La letra sale del nombre de la categoría (Hombre/Masculino, Mujer/Femenino, Unisex) o, si no, del campo "Para quién es". */
 const generoDeCat = c => { const n = norm(c || '').trim(); return /^(hombre|masculino|varon|caballero)/.test(n) ? 'M' : /^(mujer|femenino|dama)/.test(n) ? 'F' : /^unisex/.test(n) ? 'U' : ''; };
 const sexo = p => generoDeCat(p && p.categoria) || (p && ['M', 'F', 'U'].includes(p.genero) ? p.genero : '') || (p && Array.isArray(p.tambien) && p.tambien.map(generoDeCat).find(Boolean)) || '';
-const SEXO_TXT = { M: 'Para él', F: 'Para ella', U: 'Unisex' };
+const SEXO_TXT = { M: 'Masculino', F: 'Femenino', U: 'Unisex' };
 const nombreLargo = p => p.nombre + (p.ml && !/\bml\b/i.test(p.nombre) ? ' ' + p.ml + ' ml' : '') + (sexo(p) ? ' (' + sexo(p) + ')' : '');
 
 const PALETAS = [['#BDE8E4', '#5CC2BC'], ['#FBE7B5', '#F2B94B'], ['#D5E4FA', '#7FA8E8'], ['#E9D9F5', '#B58BDD'], ['#FAD4CB', '#EE8B77'], ['#D7F0C9', '#84C46B']];
