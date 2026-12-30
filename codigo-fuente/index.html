@@ -388,6 +388,12 @@ button.stat:active{transform:scale(.98)}
 .mes-nav h2{font-size:1.35rem;text-align:center}
 .mes-nav .btn{min-width:46px;min-height:44px;font-size:1.3rem;line-height:1;padding:0}
 .mes-nav .btn:disabled{opacity:.3;cursor:default}
+.pago-ok{color:var(--agua-osc);font-weight:600}
+.marcas{display:grid;grid-template-columns:1fr 1fr;gap:.5rem;margin:.6rem 0}
+.marca-p{display:flex;align-items:center;gap:.55rem;min-height:46px;padding:.4rem .7rem;border:1px solid var(--borde);border-radius:10px;background:transparent;color:var(--tinta-2);font:inherit;font-weight:700;cursor:pointer;text-align:left}
+.marca-p i{width:26px;height:26px;flex:none;border:2px solid var(--agua);border-radius:7px;display:grid;place-items:center;font-style:normal;font-size:18px;line-height:1}
+.marca-p.on{border-color:var(--agua);color:var(--agua-osc)}
+.marca-p.on i{background:var(--agua);color:#0B0B0C}
 .hist-mes:last-child{border-bottom:0}
 .hist-mes summary{display:flex;justify-content:space-between;align-items:center;gap:1rem;list-style:none}
 .hist-mes summary::-webkit-details-marker{display:none}
@@ -1854,13 +1860,15 @@ function admResumen() {
   const vivos = PEDIDOS.filter(p => p.estado !== 'cancelado');
   const sinStock = D.productos.filter(p => !stockLibre(p) && stockDe(p) <= 0), bajo = D.productos.filter(p => !stockLibre(p) && stockDe(p) > 0 && stockDe(p) <= 3);
   const card = (t, v, alerta, ir) => `<button type="button" class="stat ${alerta ? 'alerta' : ''}" data-act="ir" data-id="${ir}" aria-label="${t}: ver detalle"><span>${t}</span><b>${v}</b></button>`;
-  const porEnviar = vivos.filter(p => p.estado !== 'enviado');
+  const pendientes = vivos.filter(p => !yaPago(p) || !yaEnviado(p)), sinPagar = vivos.filter(FILTRO_PED.debe), listos = vivos.filter(FILTRO_PED.listo);
   const sumaT = l => l.reduce((a, p) => a + (Number(p.total) || 0), 0);
-  const filaPor = porEnviar.slice().sort((x, y) => new Date(x.fecha) - new Date(y.fecha)).slice(0, 8).map(p => `<button type="button" class="fila-t fila-ir" data-act="ir" data-id="pedidos:por" data-q="${esc(p.numero)}"><span><b>${esc(p.numero)}</b> · ${esc((p.cliente && p.cliente.nombre) || '')}</span><span>${fmt(p.total)}</span></button>`).join('');
+  const filaPor = pendientes.slice().sort((x, y) => new Date(x.fecha) - new Date(y.fecha)).slice(0, 8).map(p => `<button type="button" class="fila-t fila-ir" data-act="ir" data-id="pedidos" data-q="${esc(p.numero)}"><span><b>${esc(p.numero)}</b> · ${esc((p.cliente && p.cliente.nombre) || '')}<small class="${clasePago(p)}" style="display:block">${textoPago(p)}</small></span><span>${fmt(p.total)}</span></button>`).join('');
   $('#adm-cont').innerHTML = `<div id="res-mes"></div>
-    <section class="panel"><h2>Pedidos por enviar</h2>
-      <button type="button" class="stat ${porEnviar.length ? 'alerta' : ''}" data-act="ir" data-id="pedidos:por"><span>No enviados, de cualquier mes</span><b>${porEnviar.length}</b><small class="suave">${fmt(sumaT(porEnviar))}</small></button>
-      ${porEnviar.length ? `<details><summary>Ver detalle de los no enviados (${porEnviar.length})</summary><p class="lbl" style="margin:.5rem 0 .3rem">Los más viejos primero</p>${filaPor}${porEnviar.length > 8 ? `<p class="ayuda" style="margin-top:.4rem">y ${porEnviar.length - 8} más. Tocá “No enviados” para verlos todos.</p>` : ''}</details>` : ''}</section>
+    <section class="panel"><h2>Pedidos pendientes</h2>
+      <div class="stats dos" style="margin-bottom:.8rem">
+        <button type="button" class="stat ${sinPagar.length ? 'alerta' : ''}" data-act="ir" data-id="pedidos:debe"><span>Sin pagar</span><b>${sinPagar.length}</b><small class="suave">${fmt(sumaT(sinPagar))}</small></button>
+        <button type="button" class="stat" data-act="ir" data-id="pedidos:listo"><span>Pagados, falta enviar</span><b>${listos.length}</b><small class="suave">${fmt(sumaT(listos))}</small></button></div>
+      ${pendientes.length ? `<details><summary>Ver detalle de los pendientes (${pendientes.length})</summary><p class="lbl" style="margin:.5rem 0 .3rem">Los más viejos primero</p>${filaPor}${pendientes.length > 8 ? `<p class="ayuda" style="margin-top:.4rem">y ${pendientes.length - 8} más. Tocá los cuadros de arriba para verlos todos.</p>` : ''}</details>` : ''}</section>
     <section class="panel"><h2>Historial por mes</h2>${htmlHistorial(vivos)}</section>
     <div class="stats dos">${card('Productos', D.productos.length, false, 'productos')}${card('Sin stock', sinStock.length, sinStock.length > 0, 'productos:sinstock')}</div>
     ${API() ? `<section class="panel"><h2>Avisos de pedidos nuevos</h2>
@@ -1873,6 +1881,12 @@ function admResumen() {
   pintarMes();
   pintarPush();
 }
+/* Pago y envío son independientes. El pago viene en p.pagado; si falta (pedido viejo), los ya enviados cuentan como pagados. */
+const yaEnviado = p => p.estado === 'enviado' || p.estado === 'entregado';
+const yaPago = p => typeof p.pagado === 'boolean' ? p.pagado : p.estado !== 'pendiente' && p.estado !== 'cancelado';
+const FILTRO_PED = { todos: () => true, debe: p => p.estado !== 'cancelado' && !yaPago(p), listo: p => p.estado !== 'cancelado' && yaPago(p) && !yaEnviado(p), env: yaEnviado };
+const textoPago = p => p.estado === 'cancelado' ? 'Cancelado' : yaPago(p) ? (yaEnviado(p) ? 'Pagado y enviado' : 'Pagado, falta enviar') : yaEnviado(p) ? 'Enviado, sin pagar' : 'Sin pagar ni enviar';
+const clasePago = p => !yaPago(p) ? 'sin' : yaEnviado(p) ? 'suave' : 'pago-ok';
 /* Resumen por mes: claves "2026-12" con la hora del dispositivo. */
 const claveMes = f => { const d = new Date(f); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
 const nombreMes = k => { const [a, m] = k.split('-').map(Number), t = new Date(a, m - 1, 1).toLocaleDateString('es-AR', { month: 'long' }); return t.charAt(0).toUpperCase() + t.slice(1) + ' ' + a; };
@@ -1895,7 +1909,7 @@ function htmlHistorial(vivos) {
   const meses = new Map();
   vivos.slice().sort((a, b) => new Date(b.fecha) - new Date(a.fecha)).forEach(p => { const k = claveMes(p.fecha); meses.has(k) ? meses.get(k).push(p) : meses.set(k, [p]); });
   if (!meses.size) return '<p class="suave">Todavía no hay pedidos.</p>';
-  const fila = p => `<button type="button" class="fila-t fila-ir hist" data-act="ir" data-id="pedidos" data-q="${esc(p.numero)}"><span><b>${esc((p.cliente && p.cliente.nombre) || p.numero)}</b><small class="suave">${new Date(p.fecha).toLocaleDateString('es-AR', { day: 'numeric', month: 'numeric' })} · ${esc(p.numero)}</small></span><span>${fmt(p.total)}<small class="${p.estado === 'enviado' ? 'suave' : 'sin'}">${p.estado === 'enviado' ? 'Enviado' : 'No enviado'}</small></span></button>`;
+  const fila = p => `<button type="button" class="fila-t fila-ir hist" data-act="ir" data-id="pedidos" data-q="${esc(p.numero)}"><span><b>${esc((p.cliente && p.cliente.nombre) || p.numero)}</b><small class="suave">${new Date(p.fecha).toLocaleDateString('es-AR', { day: 'numeric', month: 'numeric' })} · ${esc(p.numero)}</small></span><span>${fmt(p.total)}<small class="${clasePago(p)}">${textoPago(p)}</small></span></button>`;
   return [...meses].map(([k, l]) => { const x = numerosMes(l); return `<details class="hist-mes"><summary><span>${nombreMes(k)}<small class="suave">${x.n} pedido${x.n === 1 ? '' : 's'}</small></span><b>${fmt(x.ventas)}</b></summary>${l.map(fila).join('')}</details>`; }).join('');
 }
 
@@ -2119,13 +2133,14 @@ function admPedidos() {
 }
 function admPedLista() {
   const q = norm(adm.pqp || '').trim().split(/\s+/).filter(Boolean);
-  const pf = adm.pef || 'todos', nEnv = PEDIDOS.filter(p => p.estado === 'enviado').length;
-  const chips = [['todos', 'Todos', PEDIDOS.length], ['por', 'No enviados', PEDIDOS.length - nEnv], ['env', 'Enviados', nEnv]].map(([k, t, n]) => `<button class="btn chico ${pf === k ? '' : 'sec'}" type="button" data-act="ped-filtro" data-id="${k}" style="${pf === k ? 'background:var(--btn-fondo);color:#0B0B0C;border-color:var(--btn-fondo)' : ''}">${t} ${n}</button>`).join('');
-  const todos = PEDIDOS.filter(p => pf === 'todos' || (pf === 'env') === (p.estado === 'enviado')).filter(p => (!q.length || (t => q.every(w => t.includes(w)))(textoPedido(p)))).sort((x, y) => new Date(y.fecha) - new Date(x.fecha));
+  const pf = adm.pef || 'todos', cuantos = k => PEDIDOS.filter(FILTRO_PED[k]).length;
+  const chips = [['todos', 'Todos', PEDIDOS.length], ['debe', 'Sin pagar', cuantos('debe')], ['listo', 'Pagados sin enviar', cuantos('listo')], ['env', 'Enviados', cuantos('env')]].map(([k, t, n]) => `<button class="btn chico ${pf === k ? '' : 'sec'}" type="button" data-act="ped-filtro" data-id="${k}" style="${pf === k ? 'background:var(--btn-fondo);color:#0B0B0C;border-color:var(--btn-fondo)' : ''}">${t} ${n}</button>`).join('');
+  const todos = PEDIDOS.filter(FILTRO_PED[pf] || FILTRO_PED.todos).filter(p => (!q.length || (t => q.every(w => t.includes(w)))(textoPedido(p)))).sort((x, y) => new Date(y.fecha) - new Date(x.fecha));
   const tarjeta = p => {
     const c = p.cliente, tel = normalizarWA(c.telefono);
-    const env = p.estado === 'enviado';
-    return `<div class="ped"><div class="ped-top"><span style="display:flex;align-items:center;gap:.7rem"><button type="button" data-act="ped-enviado" data-id="${esc(p.id)}" role="checkbox" aria-checked="${env}" aria-label="Marcar como enviado" style="width:34px;height:34px;flex:none;border-radius:8px;border:2px solid var(--agua);background:${env ? 'var(--agua)' : 'transparent'};color:#0B0B0C;font-size:22px;font-weight:700;line-height:1;cursor:pointer;padding:0">${env ? '✓' : ''}</button><span><strong>${esc(p.numero)}</strong>${env ? '<br><small style="color:var(--agua)">Enviado</small>' : ''}</span></span><span class="suave">${new Date(p.fecha).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })}</span></div>
+    const pago = yaPago(p), env = yaEnviado(p), marca = (act, on, t) => `<button type="button" class="marca-p ${on ? 'on' : ''}" data-act="${act}" data-id="${esc(p.id)}" role="checkbox" aria-checked="${on}"><i aria-hidden="true">${on ? '✓' : ''}</i>${t}</button>`;
+    return `<div class="ped"><div class="ped-top"><strong>${esc(p.numero)}</strong><span class="suave">${new Date(p.fecha).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })}</span></div>
+        ${p.estado === 'cancelado' ? '<p class="sin">Cancelado</p>' : `<div class="marcas">${marca('ped-pago', pago, pago ? 'Pagó' : 'Sin pagar')}${marca('ped-enviado', env, env ? 'Enviado' : 'Sin enviar')}</div>`}
         <p style="margin:.4rem 0"><b>${esc(c.nombre)}</b>, ${esc(c.telefono)}${p.clienteEmail ? ', ' + esc(p.clienteEmail) : ''}${p.esRetiro ? ', retira en el local' : `<br>${esc(c.direccion)}${c.entreCalles ? ' — ' + (c.entreCalles.startsWith('DNI ') ? esc(c.entreCalles) : '(entre ' + esc(c.entreCalles) + ')') : ''}, ${esc(c.ciudad)}, ${esc(c.provincia)}, CP ${esc(c.codigoPostal)}`}</p>
         <p>${p.items.map(i => `${i.cant} × ${esc(i.nombre)}`).join('<br>')}</p>
         ${p.notas ? `<p class="suave">Notas: ${esc(p.notas)}</p>` : ''}
@@ -2521,16 +2536,17 @@ document.addEventListener('click', async e => {
       window.scrollTo({ top: 0, behavior: 'instant' });
       break;
     }
-    case 'ped-enviado': {
+    case 'ped-pago': case 'ped-enviado': {
       const pe = PEDIDOS.find(p => p.id === id); if (!pe) break;
-      const marcar = pe.estado !== 'enviado';
-      if (!marcar && !(await confirmar('¿Sacar el check de enviado?', 'El pedido vuelve a figurar como no enviado.', 'Sacar check'))) break;
-      const nuevo = marcar ? 'enviado' : 'pendiente';
+      const envio = act === 'ped-enviado', marcado = envio ? yaEnviado(pe) : yaPago(pe);
+      if (marcado && !(await confirmar(envio ? '¿Sacar la marca de enviado?' : '¿Sacar la marca de pagado?', envio ? 'El pedido vuelve a figurar como sin enviar.' : 'El pedido vuelve a figurar como sin pagar.', 'Sacar marca'))) break;
+      // Siempre se mandan las dos marcas, para que tocar una nunca cambie la otra.
+      const pagado = envio ? yaPago(pe) : !marcado, estado = (envio ? !marcado : yaEnviado(pe)) ? 'enviado' : 'pendiente';
       if (API()) {
-        const r = await api('/admin/pedidos/' + encodeURIComponent(id), { metodo: 'PUT', admin: true, cuerpo: { estado: nuevo } });
+        const r = await api('/admin/pedidos/' + encodeURIComponent(id), { metodo: 'PUT', admin: true, cuerpo: { estado, pagado } });
         if (!r.ok) { toast(r.error, 'error'); break; }
-        pe.estado = nuevo;
-      } else { pe.estado = nuevo; LS.set('pedidos', PEDIDOS); }
+        pe.estado = estado; pe.pagado = pagado;
+      } else { pe.estado = estado; pe.pagado = pagado; LS.set('pedidos', PEDIDOS); }
       admPedLista();
       break;
     }
