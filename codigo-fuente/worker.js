@@ -17,7 +17,9 @@ var ESQUEMA = [
   "CREATE TABLE IF NOT EXISTS intentos (clave TEXT PRIMARY KEY, n INTEGER NOT NULL, ultimo INTEGER NOT NULL)",
   "CREATE TABLE IF NOT EXISTS tienda (id INTEGER PRIMARY KEY CHECK (id = 1), datos TEXT NOT NULL, version INTEGER NOT NULL, actualizado INTEGER NOT NULL)",
   "CREATE TABLE IF NOT EXISTS imagenes (id TEXT PRIMARY KEY, tipo TEXT NOT NULL, data TEXT NOT NULL, creado INTEGER NOT NULL)",
-  "CREATE TABLE IF NOT EXISTS push_subs (endpoint TEXT PRIMARY KEY, p256dh TEXT NOT NULL DEFAULT '', auth TEXT NOT NULL DEFAULT '', creado INTEGER NOT NULL)"
+  "CREATE TABLE IF NOT EXISTS push_subs (endpoint TEXT PRIMARY KEY, p256dh TEXT NOT NULL DEFAULT '', auth TEXT NOT NULL DEFAULT '', creado INTEGER NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS recuperos (hash TEXT PRIMARY KEY, usuario_id TEXT NOT NULL, vence INTEGER NOT NULL, enviado INTEGER NOT NULL DEFAULT 0)",
+  "CREATE TABLE IF NOT EXISTS claves_reset (usuario_id TEXT PRIMARY KEY, cuando INTEGER NOT NULL)"
 ];
 var esquemasListos = /* @__PURE__ */ new WeakSet();
 async function asegurarEsquema(env) {
@@ -123,6 +125,9 @@ async function exigirCliente(req, env) {
   if (!p || p.rol !== "cli") throw new Fallo(401, "Tu sesi\xF3n venci\xF3. Volv\xE9 a ingresar.");
   const u = await env.DB.prepare("SELECT * FROM usuarios WHERE id = ?1").bind(p.sub).first();
   if (!u) throw new Fallo(401, "Tu sesi\xF3n venci\xF3. Volv\xE9 a ingresar.");
+  /* Si restableció la contraseña por mail, las sesiones abiertas antes de eso dejan de servir. */
+  const cr = await env.DB.prepare("SELECT cuando FROM claves_reset WHERE usuario_id = ?1").bind(u.id).first();
+  if (cr && p.exp - TOKEN_CLI_MS < cr.cuando) throw new Fallo(401, "Tu sesi\xF3n venci\xF3. Volv\xE9 a ingresar.");
   return u;
 }
 __name(exigirCliente, "exigirCliente");
@@ -227,6 +232,66 @@ async function cambiarPassword(req, env, u) {
   return { ok: true };
 }
 __name(cambiarPassword, "cambiarPassword");
+/* ---------- recuperar contraseña por mail (ver servidor/enviar-mails.gs) ---------- */
+var RECUPERO_MS = 36e5;
+var hashTxt = async (s) => hex(await crypto.subtle.digest("SHA-256", enc.encode(s)));
+async function enviarRecupero(env, u) {
+  try {
+    const token = aleatorio(32), ahora = Date.now();
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM recuperos WHERE vence < ?1").bind(ahora),
+      env.DB.prepare("INSERT INTO recuperos (hash, usuario_id, vence) VALUES (?1, ?2, ?3)").bind(await hashTxt(token), u.id, ahora + RECUPERO_MS)
+    ]);
+    const r = await fetch(env.MAIL_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token })
+    });
+    const t = await r.text();
+    let ok = false;
+    try { ok = JSON.parse(t).ok === true; } catch (e) {}
+    if (!ok) console.error("mail", r.status, t.slice(0, 300));
+  } catch (e) { console.error("mail", e && e.message); }
+}
+async function recuperar(req, env, ctx) {
+  const b = await leerJson(req), email = txt(b.email, 120).toLowerCase();
+  if (!emailOk(email)) throw new Fallo(400, "Revis\xE1 el email: parece incompleto.");
+  if (!env.MAIL_URL) throw new Fallo(503, "Por ahora no podemos mandar el mail. Escribinos por WhatsApp y te ayudamos.");
+  const clave = "rec|" + email, claveIp = "recip|" + ipDe(req);
+  if (await bloqueado(env, clave, 3, 36e5) || await bloqueado(env, claveIp, 10, 36e5)) throw new Fallo(429, "Ya pediste varios mails. Revis\xE1 el correo no deseado o prob\xE1 de nuevo en una hora.");
+  await sumarIntento(env, clave, 36e5);
+  await sumarIntento(env, claveIp, 36e5);
+  const u = await env.DB.prepare("SELECT id, email, nombre FROM usuarios WHERE email = ?1").bind(email).first();
+  /* La respuesta es la misma exista o no la cuenta. */
+  if (u) ctx.waitUntil(enviarRecupero(env, u));
+  return { ok: true };
+}
+/* El script de Google recibe solo el token y pregunta acá a quién mandarle el mail. Cada token sirve para un solo mail,
+   así nadie puede usar el script para mandar correos y no hace falta compartir ninguna clave. */
+async function destinoRecupero(req, env) {
+  const token = String((await leerJson(req)).token || "");
+  const f = /^[0-9a-f]{64}$/.test(token) && await env.DB.prepare("UPDATE recuperos SET enviado = 1 WHERE hash = ?1 AND enviado = 0 AND vence > ?2 RETURNING usuario_id").bind(await hashTxt(token), Date.now()).first();
+  const u = f && await env.DB.prepare("SELECT email, nombre FROM usuarios WHERE id = ?1").bind(f.usuario_id).first();
+  if (!u) throw new Fallo(404, "No existe.");
+  return { para: u.email, nombre: u.nombre };
+}
+async function restablecer(req, env) {
+  const b = await leerJson(req), token = String(b.token || ""), nueva = String(b.nueva || "");
+  if (nueva.length < 6 || nueva.length > 100) throw new Fallo(400, "La contrase\xF1a nueva necesita entre 6 y 100 caracteres.");
+  const vencido = new Fallo(410, "El link venci\xF3 o ya se us\xF3. Ped\xED uno nuevo.", { codigo: "link" });
+  if (!/^[0-9a-f]{64}$/.test(token)) throw vencido;
+  const f = await env.DB.prepare("DELETE FROM recuperos WHERE hash = ?1 AND vence > ?2 RETURNING usuario_id").bind(await hashTxt(token), Date.now()).first();
+  const u = f && await env.DB.prepare("SELECT * FROM usuarios WHERE id = ?1").bind(f.usuario_id).first();
+  if (!u) throw vencido;
+  const salt = aleatorio(16), iter = iteraciones(env), hash = await derivar(nueva, salt, iter), pre = "login|" + u.email + "|";
+  await env.DB.batch([
+    env.DB.prepare("UPDATE usuarios SET salt = ?2, hash = ?3, iter = ?4 WHERE id = ?1").bind(u.id, salt, hash, iter),
+    env.DB.prepare("INSERT OR REPLACE INTO claves_reset (usuario_id, cuando) VALUES (?1, ?2)").bind(u.id, Date.now()),
+    env.DB.prepare("DELETE FROM recuperos WHERE usuario_id = ?1").bind(u.id),
+    env.DB.prepare("DELETE FROM intentos WHERE substr(clave, 1, length(?1)) = ?1").bind(pre)
+  ]);
+  return { token: await firmar(env, { sub: u.id, rol: "cli" }, TOKEN_CLI_MS), usuario: usuarioPublico(u), favoritos: await favoritosDe(env, u.id) };
+}
 async function sincronizarFavoritos(req, env, u) {
   const b = await leerJson(req);
   const ids = [...new Set((Array.isArray(b.ids) ? b.ids : []).slice(0, 200).map(idProducto).filter(Boolean))];
@@ -581,6 +646,9 @@ async function ruteo(req, env, url, ctx) {
   if ((x = ruta.match(/^\/api\/img\/([0-9a-f]{24})$/)) && m === "GET") return verImagen(env, x[1]);
   if (ruta === "/api/registro" && m === "POST") return registro(req, env);
   if (ruta === "/api/login" && m === "POST") return login(req, env);
+  if (ruta === "/api/recuperar" && m === "POST") return recuperar(req, env, ctx);
+  if (ruta === "/api/recuperar/destino" && m === "POST") return destinoRecupero(req, env);
+  if (ruta === "/api/restablecer" && m === "POST") return restablecer(req, env);
   if (ruta === "/api/admin/login" && m === "POST") return adminLogin(req, env);
   if (ruta.startsWith("/api/admin/")) {
     await exigirAdmin(req, env);
