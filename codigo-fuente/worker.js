@@ -339,6 +339,11 @@ async function vendidos(env) {
   return Object.fromEntries((r.results || []).map((x) => [x.id, x.n]));
 }
 __name(vendidos, "vendidos");
+/* El pago va aparte del estado, en datos.pagado. Los pedidos viejos no lo tienen: los ya enviados cuentan como pagados. */
+function pagadoDe(estado, d) {
+  return typeof d.pagado === "boolean" ? d.pagado : ["pagado", "preparacion", "enviado", "entregado"].includes(estado);
+}
+__name(pagadoDe, "pagadoDe");
 function armarPedido(row) {
   let d = {};
   try {
@@ -360,6 +365,7 @@ function armarPedido(row) {
     zona: d.zona || "",
     total: row.total,
     estado: row.estado,
+    pagado: pagadoDe(row.estado, d),
     esRetiro: !!d.esRetiro,
     stockDevuelto: row.estado === "cancelado"
   };
@@ -473,7 +479,10 @@ async function cancelarPedido(env, u, id) {
   const fila = await env.DB.prepare("SELECT * FROM pedidos WHERE id = ?1 AND usuario_id = ?2").bind(id, u.id).first();
   if (!fila) throw new Fallo(404, "No encontramos ese pedido.");
   if (fila.estado !== "pendiente" && fila.estado !== "cancelado") throw new Fallo(409, "Este pedido ya est\xE1 en proceso. Escribinos por WhatsApp para cancelarlo.");
-  if (fila.estado === "pendiente") await env.DB.prepare("UPDATE pedidos SET estado = 'cancelado' WHERE id = ?1").bind(id).run();
+  if (fila.estado === "pendiente") {
+    if (armarPedido(fila).pagado) throw new Fallo(409, "Este pedido ya est\xE1 pagado. Escribinos por WhatsApp para cancelarlo.");
+    await env.DB.prepare("UPDATE pedidos SET estado = 'cancelado' WHERE id = ?1").bind(id).run();
+  }
   const n = await env.DB.prepare("SELECT * FROM pedidos WHERE id = ?1").bind(id).first();
   return { pedido: armarPedido(n) };
 }
@@ -492,10 +501,11 @@ async function adminLogin(req, env) {
 }
 __name(adminLogin, "adminLogin");
 async function adminCambiarEstado(req, env, id) {
-  const b = await leerJson(req), estado = String(b.estado || "");
-  if (!ESTADOS.includes(estado)) throw new Fallo(400, "Estado inv\xE1lido.");
+  const b = await leerJson(req), conPago = typeof b.pagado === "boolean";
   const fila = await env.DB.prepare("SELECT * FROM pedidos WHERE id = ?1").bind(id).first();
   if (!fila) throw new Fallo(404, "No encontramos ese pedido.");
+  const estado = b.estado === void 0 && conPago ? fila.estado : String(b.estado || "");
+  if (!ESTADOS.includes(estado)) throw new Fallo(400, "Estado inv\xE1lido.");
   if (fila.estado === "cancelado" && estado !== "cancelado") {
     const cat = await catalogo(env);
     if (cat) {
@@ -507,7 +517,8 @@ async function adminCambiarEstado(req, env, id) {
       }
     }
   }
-  await env.DB.prepare("UPDATE pedidos SET estado = ?2 WHERE id = ?1").bind(id, estado).run();
+  if (conPago) await env.DB.prepare("UPDATE pedidos SET estado = ?2, datos = json_set(datos, '$.pagado', json(?3)) WHERE id = ?1").bind(id, estado, String(b.pagado)).run();
+  else await env.DB.prepare("UPDATE pedidos SET estado = ?2 WHERE id = ?1").bind(id, estado).run();
   const n = await env.DB.prepare("SELECT * FROM pedidos WHERE id = ?1").bind(id).first();
   return { pedido: armarPedido(n) };
 }
