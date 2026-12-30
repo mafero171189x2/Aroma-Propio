@@ -1026,11 +1026,6 @@ function promosInicio() {
   const f = x => `<div class="promo-f"><span>${x.cant} UNIDADES</span><b>${fmt(x.precio)}</b></div>`;
   return top.map(f).join('') + (resto.length ? `<details class="ver"><summary><span class="mas">Ver todas</span><span class="menos">Ver menos</span></summary><div>${resto.map(f).join('')}</div></details>` : '');
 }
-/* Bajada del banner: si en el panel solo dice "Envío gratis…", se le suma la primera promo. Cualquier otro texto se respeta. */
-function bajadaBanner() {
-  const t = String(D.config.bannerSubtitulo || ''), x = packsPromo().sort((a, b) => a.cant - b.cant)[0];
-  return x && D.envios.gratisTodo && /^envio gratis/.test(norm(t).trim()) ? `${x.cant} por ${fmt(x.precio)} con envío gratis` : t;
-}
 /* Un perfume se vende solo si está visible y tiene algún precio. */
 const vendible = p => !!p.activo && precioBase(p) > 0;
 /* Con "sin control de stock" (o si el producto no tiene stock cargado) siempre se puede comprar y nunca se muestran cantidades. */
@@ -1376,7 +1371,7 @@ function vistaHome() {
   const c = D.config, foto = !!c.bannerUrl;
   $('#vista').innerHTML = `<div class="cont">
     <section class="hero ${foto ? 'foto' : ''}" id="hero">
-      <div><h1>${esc(c.bannerTitulo)}</h1><p>${esc(bajadaBanner())}</p><button class="btn" type="button" data-act="ir-catalogo">Ver extractos</button></div>
+      <div><h1>${esc(c.bannerTitulo)}</h1><p>${esc(c.bannerSubtitulo)}</p><button class="btn" type="button" data-act="ir-catalogo">Ver extractos</button></div>
       ${foto ? '<div class="hero-foto" id="hero-foto" aria-hidden="true"></div>' : heroArte()}
     </section>
     <section id="catalogo" aria-label="Catálogo">
