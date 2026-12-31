@@ -180,13 +180,23 @@ body.en-admin .wa-flot{display:none}
 @media(max-width:359px){.card .pc-pie .pc-btns{flex:1 0 100%}.card .pc-pie .btn{width:100%}}
 .top-v{margin:0 0 1.3rem}
 .top-v h2,.busco-tit{font-size:1.2rem;margin:0 0 .6rem}
-.fila-h{display:flex;gap:.7rem;overflow-x:auto;scroll-snap-type:x proximity;padding-bottom:.5rem}
+.carrusel{position:relative}
+.fila-h{display:flex;gap:.7rem;overflow-x:auto;scroll-snap-type:x proximity;padding-bottom:.5rem;scrollbar-width:none}.fila-h::-webkit-scrollbar{display:none}
+/* Flechas de la fila: solo en pantallas grandes, a la altura del centro de la foto. En el celular se desliza con el dedo. */
+.fila-f{display:none}
 .fila-h .card{flex:0 0 172px;scroll-snap-align:start}
-@media(min-width:800px){.fila-h .card{flex-basis:210px}}
+@media(min-width:800px){
+  .fila-h .card{flex-basis:210px}
+  .fila-f{display:grid;place-items:center;position:absolute;top:105px;z-index:2;width:46px;height:46px;margin-top:-23px;padding:0;border:1px solid var(--agua);border-radius:50%;background:rgba(11,11,12,.88);color:var(--agua);cursor:pointer;box-shadow:0 3px 12px rgba(0,0,0,.4);transition:background .15s,color .15s}
+  .fila-f:hover,.fila-f:focus-visible{background:var(--agua);color:#0B0B0C}
+  .fila-f .ico{width:24px;height:24px}
+  .fila-f.izq{left:-14px}.fila-f.der{right:-14px}.fila-f.der .ico{transform:scaleX(-1)}
+  .carrusel.entra .fila-f{display:none}
+}
 /* En el celular la fila va en miniatura (foto, nombre y para quién es) para que el catálogo se vea enseguida. */
 @media(max-width:799px){
   .top-v{margin-bottom:.8rem}.top-v h2{font-size:1.05rem;margin-bottom:.45rem}
-  .fila-h{gap:.5rem;padding-bottom:.3rem;scrollbar-width:none}.fila-h::-webkit-scrollbar{display:none}
+  .fila-h{gap:.5rem;padding-bottom:.3rem}
   .fila-h .card{flex-basis:104px;border-radius:12px}
   .fila-h .pc-img img{padding:.25rem}
   .fila-h .pc-body{padding:.4rem .45rem .5rem;gap:.25rem}
@@ -978,7 +988,17 @@ function pintarTop() {
   const el = $('#top-v'); if (!el) return;
   const l = filtro.cat === 'todas' && !filtro.marca && !norm(filtro.q).trim() ? masVendidos() : [];
   el.hidden = l.length < 4;
-  el.innerHTML = el.hidden ? '' : `<h2>Los más vendidos</h2><div class="fila-h">${l.map(tarjeta).join('')}</div>`;
+  el.innerHTML = el.hidden ? '' : `<h2>Los más vendidos</h2><div class="carrusel"><div class="fila-h">${l.map(tarjeta).join('')}</div>
+    <button class="fila-f izq" type="button" data-act="fila-mover" data-id="-1" aria-label="Ver los anteriores">${ico('atras')}</button>
+    <button class="fila-f der" type="button" data-act="fila-mover" data-id="1" aria-label="Ver los siguientes">${ico('atras')}</button></div>`;
+  const f = el.querySelector('.fila-h');
+  if (f) new ResizeObserver(() => f.parentElement.classList.toggle('entra', f.scrollWidth <= f.clientWidth + 2)).observe(f);
+}
+/* Avanza tantas tarjetas como entran enteras; al llegar a una punta sigue por la otra. */
+function moverFila(b) {
+  const f = b.parentElement.querySelector('.fila-h'), c = f.children, paso = c[1].offsetLeft - c[0].offsetLeft, fin = f.scrollWidth - f.clientWidth, n = Number(b.dataset.id);
+  const x = n > 0 && f.scrollLeft >= fin - 4 ? 0 : n < 0 && f.scrollLeft <= 4 ? fin : f.scrollLeft + n * paso * Math.max(1, Math.floor(f.clientWidth / paso));
+  f.scrollTo({ left: x, behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
 }
 
 /* ---------- encontrá tu perfume ---------- */
@@ -2429,6 +2449,7 @@ document.addEventListener('click', async e => {
       filtrosAbiertos = !filtrosAbiertos;
       $('#toolbar').classList.toggle('abre', filtrosAbiertos); el.setAttribute('aria-expanded', filtrosAbiertos);
       break;
+    case 'fila-mover': moverFila(el); break;
     case 'ir-catalogo':$('#catalogo')?.scrollIntoView({ behavior: 'smooth' }); break;
     case 'vista':
       vista = el.dataset.v; LS.set('vista', vista);
