@@ -184,25 +184,25 @@ body.en-admin .wa-flot{display:none}
 .fila-h{display:flex;gap:.7rem;overflow-x:auto;scroll-snap-type:x proximity;padding-bottom:.5rem;scrollbar-width:none}.fila-h::-webkit-scrollbar{display:none}
 /* Flechas de la fila: solo en pantallas grandes, a la altura del centro de la foto. En el celular se desliza con el dedo. */
 .fila-f{display:none}
-.fila-h .card{flex:0 0 172px;scroll-snap-align:start}
-@media(min-width:800px){
-  .fila-h .card{flex-basis:210px}
-  .fila-f{display:grid;place-items:center;position:absolute;top:105px;z-index:2;width:46px;height:46px;margin-top:-23px;padding:0;border:1px solid var(--agua);border-radius:50%;background:rgba(11,11,12,.88);color:var(--agua);cursor:pointer;box-shadow:0 3px 12px rgba(0,0,0,.4);transition:background .15s,color .15s}
-  .fila-f:hover,.fila-f:focus-visible{background:var(--agua);color:#0B0B0C}
-  .fila-f .ico{width:24px;height:24px}
-  .fila-f.izq{left:-14px}.fila-f.der{right:-14px}.fila-f.der .ico{transform:scaleX(-1)}
-  .carrusel.entra .fila-f{display:none}
-}
-/* En el celular la fila va en miniatura (foto, nombre y para quién es) para que el catálogo se vea enseguida. */
+.fila-h .card{flex:0 0 104px;scroll-snap-align:start;border-radius:12px}
+/* La fila va en miniatura (foto, nombre y para quién es) para que no le gane al catálogo. */
+.fila-h .pc-img img{padding:.25rem}
+.fila-h .pc-body{padding:.4rem .45rem .5rem;gap:.25rem}
+.fila-h .pc-nombre{font-size:.8rem;line-height:1.2;min-height:1.95rem}
+.fila-h .pc-pres{font-size:0;min-height:0}.fila-h .gen{font-size:.68rem;margin:0;padding:.05rem .4rem}
+.fila-h .fav,.fila-h .pc-marca,.fila-h .pc-pie{display:none}
 @media(max-width:799px){
   .top-v{margin-bottom:.8rem}.top-v h2{font-size:1.05rem;margin-bottom:.45rem}
   .fila-h{gap:.5rem;padding-bottom:.3rem}
-  .fila-h .card{flex-basis:104px;border-radius:12px}
-  .fila-h .pc-img img{padding:.25rem}
-  .fila-h .pc-body{padding:.4rem .45rem .5rem;gap:.25rem}
-  .fila-h .pc-nombre{font-size:.8rem;line-height:1.2;min-height:1.95rem}
-  .fila-h .pc-pres{font-size:0;min-height:0}.fila-h .gen{font-size:.68rem;margin:0;padding:.05rem .4rem}
-  .fila-h .fav,.fila-h .pc-marca,.fila-h .pc-pie{display:none}
+}
+@media(min-width:800px){
+  .top-v h2{font-size:1.05rem;margin-bottom:.5rem}
+  .fila-h .card{flex-basis:132px}
+  .fila-f{display:grid;place-items:center;position:absolute;top:66px;z-index:2;width:36px;height:36px;margin-top:-18px;padding:0;border:1px solid var(--agua);border-radius:50%;background:rgba(11,11,12,.88);color:var(--agua);cursor:pointer;box-shadow:0 3px 12px rgba(0,0,0,.4);transition:background .15s,color .15s}
+  .fila-f:hover,.fila-f:focus-visible{background:var(--agua);color:#0B0B0C}
+  .fila-f .ico{width:20px;height:20px}
+  .fila-f.izq{left:-14px}.fila-f.der{right:-14px}.fila-f.der .ico{transform:scaleX(-1)}
+  .carrusel.entra .fila-f{display:none}
 }
 .busco{display:flex;align-items:center;gap:.8rem;border:1.5px solid var(--agua);border-radius:16px;background:var(--superficie);padding:.9rem 1rem;margin:0 auto 1.1rem;max-width:620px;text-decoration:none}
 .busco span{flex:1;min-width:0}.busco b{display:block;color:var(--agua-osc)}.busco small{color:var(--tinta-2)}
